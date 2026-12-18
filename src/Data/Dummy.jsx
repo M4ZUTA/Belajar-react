@@ -31,3 +31,22 @@ export const dosenList = [
     status: "Aktif",
   },
 ];
+
+export const mahasiswaList = [
+  {
+    nim: "A11.2024.00001",
+    nama: "Andi Pratama",
+  },
+  {
+    nim: "A11.2024.00002",
+    nama: "Budi Santoso",
+  },
+  {
+    nim: "A11.2024.00003",
+    nama: "Citra Lestari",
+  },
+  {
+    nim: "A11.2024.00004",
+    nama: "Dewi Anggraini",
+  },
+];

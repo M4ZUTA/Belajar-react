@@ -1,16 +1,31 @@
+import { AuthProvider } from "@/Utils/Contexts/AuthContext";
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { Navigate, createBrowserRouter, RouterProvider } from "react-router-dom";
+import {
+  Navigate,
+  createBrowserRouter,
+  RouterProvider,
+} from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "./App.css";
 
 import AuthLayout from "@/Pages/Auth/AuthLayout";
 import AdminLayout from "@/Pages/Admin/AdminLayout";
 import ProtectedRoute from "@/Pages/Admin/Components/ProtectedRoute";
+
 import Login from "@/Pages/Auth/Login/Login";
 import Dashboard from "@/Pages/Admin/Dashboard/Dashboard";
 import Dosen from "@/Pages/Admin/Dosen/Dosen";
 import DosenDetail from "@/Pages/Admin/Dosen/DosenDetail";
+import Mahasiswa from "@/Pages/Admin/Mahasiswa/Mahasiswa";
+import MahasiswaLayout from "@/Pages/Admin/Mahasiswa/MahasiswaLayout";
+import MahasiswaDetail from "@/Pages/Admin/MahasiswaDetail/MahasiswaDetail";
 import PageNotFound from "@/Pages/Error/PageNotFound";
+
+import { Toaster } from "react-hot-toast";
+
+// Membuat instance QueryClient
+const queryClient = new QueryClient();
 
 const router = createBrowserRouter([
   {
@@ -20,17 +35,73 @@ const router = createBrowserRouter([
   },
   {
     path: "/admin",
-    element: <ProtectedRoute><AdminLayout /></ProtectedRoute>,
+    element: (
+      <ProtectedRoute>
+        <AdminLayout />
+      </ProtectedRoute>
+    ),
     children: [
-      { index: true, element: <Navigate to="dashboard" replace /> },
-      { path: "dashboard", element: <Dashboard /> },
-      { path: "dosen", element: <Dosen /> },
-      { path: "dosen/:nidn", element: <DosenDetail /> },
+      {
+        index: true,
+        element: <Navigate to="dashboard" replace />,
+      },
+      {
+        path: "dashboard",
+        element: (
+          <ProtectedRoute permission="dashboard.page">
+            <Dashboard />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: "dosen",
+        element: (
+          <ProtectedRoute permission="dosen.page">
+            <Dosen />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: "dosen/:nidn",
+        element: (
+          <ProtectedRoute permission="dosen.page">
+            <DosenDetail />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: "mahasiswa",
+        element: (
+          <ProtectedRoute permission="mahasiswa.page">
+            <MahasiswaLayout />
+          </ProtectedRoute>
+        ),
+        children: [
+          {
+            index: true,
+            element: <Mahasiswa />,
+          },
+          {
+            path: ":id",
+            element: <MahasiswaDetail />,
+          },
+        ],
+      },
     ],
   },
-  { path: "*", element: <PageNotFound /> },
+  {
+    path: "*",
+    element: <PageNotFound />,
+  },
 ]);
 
 ReactDOM.createRoot(document.getElementById("root")).render(
-  <React.StrictMode><RouterProvider router={router} /></React.StrictMode>
+  <React.StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <Toaster position="top-right" />
+        <RouterProvider router={router} />
+      </AuthProvider>
+    </QueryClientProvider>
+  </React.StrictMode>
 );

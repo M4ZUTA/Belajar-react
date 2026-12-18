@@ -1,30 +1,79 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import Card from "@/Pages/Admin/Components/Card";
 import Heading from "@/Pages/Admin/Components/Heading";
 import Button from "@/Pages/Admin/Components/Button";
-import Input from "@/Pages/Admin/Components/Input";
-import Label from "@/Pages/Admin/Components/Label";
+import MahasiswaTable from "./MahasiswaTable";
+import MahasiswaModal from "./MahasiswaModal";
 
-import { mahasiswaList } from "@/Data/Dummy";
+import {
+  useMahasiswa,
+  useStoreMahasiswa,
+  useUpdateMahasiswa,
+  useDeleteMahasiswa,
+} from "@/Utils/Hooks/useMahasiswa";
+
+import {
+  confirmDelete,
+  confirmUpdate,
+} from "@/Utils/Helpers/SwalHelpers";
+
+import { toastError } from "@/Utils/Helpers/ToastHelpers";
+import { useAuthStateContext } from "@/Utils/Contexts/AuthContext";
 
 const Mahasiswa = () => {
-  const [mahasiswa, setMahasiswa] = useState([]);
+  const navigate = useNavigate();
+  const { user } = useAuthStateContext();
+
+  const canCreate = user?.permission?.includes("mahasiswa.create");
+  const canUpdate = user?.permission?.includes("mahasiswa.update");
+  const canDelete = user?.permission?.includes("mahasiswa.delete");
+
+  // State pagination, search, dan sorting
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(5);
+  const [sortBy, setSortBy] = useState("nama");
+  const [sortOrder, setSortOrder] = useState("asc");
+  const [search, setSearch] = useState("");
+
+  // Parameter query React Query
+  const query = {
+    q: search,
+    _sort: sortBy,
+    _order: sortOrder,
+    _page: page,
+    _limit: limit,
+  };
+
+  // Mengambil data mahasiswa
+  const {
+    data: result = { data: [], total: 0 },
+    isLoading: loading,
+    isPlaceholderData,
+  } = useMahasiswa(query);
+
+  const mahasiswa = result.data;
+  const totalCount = result.total;
+  const totalPages = Math.ceil(totalCount / limit);
+
+  // Mutation React Query
+  const { mutate: store } = useStoreMahasiswa();
+  const { mutateAsync: update } = useUpdateMahasiswa();
+  const { mutateAsync: remove } = useDeleteMahasiswa();
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEdit, setIsEdit] = useState(false);
 
   const [form, setForm] = useState({
+    id: null,
     nim: "",
     nama: "",
   });
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setMahasiswa(mahasiswaList);
-    }, 500);
-
-    return () => clearTimeout(timer);
-  }, []);
+  const resetForm = () => {
+    setForm({ id: null, nim: "", nama: "" });
+  };
 
   const handleChange = (e) => {
     setForm({
@@ -34,65 +83,80 @@ const Mahasiswa = () => {
   };
 
   const handleTambah = () => {
+    if (!canCreate) return;
+
     setIsEdit(false);
-
-    setForm({
-      nim: "",
-      nama: "",
-    });
-
+    resetForm();
     setIsModalOpen(true);
   };
 
   const handleEdit = (mhs) => {
-    setIsEdit(true);
+    if (!canUpdate) return;
 
+    setIsEdit(true);
     setForm({
+      id: mhs.id,
       nim: mhs.nim,
       nama: mhs.nama,
     });
-
     setIsModalOpen(true);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
+    if (isEdit && !canUpdate) return;
+    if (!isEdit && !canCreate) return;
+
     if (isEdit) {
-      setMahasiswa(
-        mahasiswa.map((mhs) =>
-          mhs.nim === form.nim
-            ? { ...mhs, nama: form.nama }
-            : mhs
-        )
-      );
+      confirmUpdate(async () => {
+        await update({ id: form.id, data: form });
+        resetForm();
+        setIsModalOpen(false);
+      });
     } else {
       const nimExists = mahasiswa.some(
         (mhs) => mhs.nim === form.nim
       );
 
       if (nimExists) {
-        alert("NIM sudah terdaftar!");
+        toastError("NIM sudah terdaftar!");
         return;
       }
 
-      setMahasiswa([...mahasiswa, form]);
-    }
-
-    setForm({
-      nim: "",
-      nama: "",
-    });
-
-    setIsModalOpen(false);
-  };
-
-  const handleDelete = (nim, nama) => {
-    if (confirm(`Yakin ingin hapus ${nama}?`)) {
-      setMahasiswa(
-        mahasiswa.filter((mhs) => mhs.nim !== nim)
+      store(
+        {
+          nim: form.nim,
+          nama: form.nama,
+        },
+        {
+          onSuccess: () => {
+            resetForm();
+            setIsModalOpen(false);
+          },
+        }
       );
     }
+  };
+
+  const handleDelete = (id) => {
+    if (!canDelete) return;
+
+    confirmDelete(async () => {
+      await remove(id);
+    });
+  };
+
+  // Mengubah pencarian dan kembali ke halaman pertama
+  const handleSearch = (value) => {
+    setSearch(value);
+    setPage(1);
+  };
+
+  // Mengubah jumlah data per halaman
+  const handleLimit = (value) => {
+    setLimit(Number(value));
+    setPage(1);
   };
 
   return (
@@ -102,111 +166,118 @@ const Mahasiswa = () => {
           Daftar Mahasiswa
         </Heading>
 
-        <Button onClick={handleTambah}>
-          + Tambah Mahasiswa
-        </Button>
+        {canCreate && (
+          <Button onClick={handleTambah}>
+            + Tambah Mahasiswa
+          </Button>
+        )}
       </div>
 
-      <table className="w-full text-sm text-gray-700">
-        <thead className="bg-blue-600 text-white">
-          <tr>
-            <th className="py-2 px-4 text-left">NIM</th>
-            <th className="py-2 px-4 text-left">Nama</th>
-            <th className="py-2 px-4 text-center">Aksi</th>
-          </tr>
-        </thead>
+      {/* Search, sorting, dan jumlah data */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4">
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => handleSearch(e.target.value)}
+          placeholder="Cari mahasiswa..."
+          className="border rounded px-3 py-2"
+        />
 
-        <tbody>
-          {mahasiswa.map((mhs, index) => (
-            <tr
-              key={mhs.nim}
-              className={
-                index % 2 === 0 ? "bg-white" : "bg-gray-100"
-              }
-            >
-              <td className="py-2 px-4">{mhs.nim}</td>
-              <td className="py-2 px-4">{mhs.nama}</td>
+        <select
+          value={sortBy}
+          onChange={(e) => {
+            setSortBy(e.target.value);
+            setPage(1);
+          }}
+          className="border rounded px-3 py-2"
+        >
+          <option value="nama">Nama</option>
+          <option value="nim">NIM</option>
+          <option value="max_sks">Max SKS</option>
+        </select>
 
-              <td className="py-2 px-4 text-center space-x-2">
-                <a
-                  href={`/admin/mahasiswa/${mhs.nim}`}
-                  className="inline-block bg-blue-600 hover:bg-blue-700 text-white text-sm px-3 py-1 rounded"
-                >
-                  Detail
-                </a>
+        <select
+          value={sortOrder}
+          onChange={(e) => {
+            setSortOrder(e.target.value);
+            setPage(1);
+          }}
+          className="border rounded px-3 py-2"
+        >
+          <option value="asc">Ascending</option>
+          <option value="desc">Descending</option>
+        </select>
 
-                <Button
-                  size="sm"
-                  variant="warning"
-                  onClick={() => handleEdit(mhs)}
-                >
-                  Edit
-                </Button>
+        <select
+          value={limit}
+          onChange={(e) => handleLimit(e.target.value)}
+          className="border rounded px-3 py-2"
+        >
+          <option value="5">5 data</option>
+          <option value="10">10 data</option>
+          <option value="25">25 data</option>
+        </select>
+      </div>
 
-                <Button
-                  size="sm"
-                  variant="danger"
-                  onClick={() => handleDelete(mhs.nim, mhs.nama)}
-                >
-                  Hapus
-                </Button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {loading ? (
+        <p className="text-center py-4">Memuat data...</p>
+      ) : (
+        <>
+          <MahasiswaTable
+            data={mahasiswa}
+            onEdit={canUpdate ? handleEdit : undefined}
+            onDelete={canDelete ? handleDelete : undefined}
+            onDetail={(id) =>
+              navigate(`/admin/mahasiswa/${id}`)
+            }
+          />
 
-      {isModalOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-md">
-            <Heading as="h2" className="mb-4">
-              {isEdit ? "Edit Mahasiswa" : "Tambah Mahasiswa"}
-            </Heading>
+          {/* Informasi pagination */}
+          <div className="flex flex-col md:flex-row justify-between items-center gap-3 mt-4">
+            <p className="text-sm text-gray-600">
+              Total data: {totalCount} mahasiswa
+            </p>
 
-            <form onSubmit={handleSubmit}>
-              <div className="mb-4">
-                <Label htmlFor="nim">NIM</Label>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={page === 1 || isPlaceholderData}
+                onClick={() => setPage((old) => old - 1)}
+              >
+                Sebelumnya
+              </Button>
 
-                <Input
-                  type="text"
-                  name="nim"
-                  value={form.nim}
-                  onChange={handleChange}
-                  readOnly={isEdit}
-                  required
-                  placeholder="Masukkan NIM"
-                />
-              </div>
+              <span className="text-sm">
+                Halaman {page} dari {Math.max(totalPages, 1)}
+              </span>
 
-              <div className="mb-4">
-                <Label htmlFor="nama">Nama</Label>
-
-                <Input
-                  type="text"
-                  name="nama"
-                  value={form.nama}
-                  onChange={handleChange}
-                  required
-                  placeholder="Masukkan nama mahasiswa"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setIsModalOpen(false)}
-                >
-                  Batal
-                </Button>
-
-                <Button type="submit">
-                  {isEdit ? "Update" : "Simpan"}
-                </Button>
-              </div>
-            </form>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={
+                  page >= totalPages ||
+                  totalPages === 0 ||
+                  isPlaceholderData
+                }
+                onClick={() => setPage((old) => old + 1)}
+              >
+                Berikutnya
+              </Button>
+            </div>
           </div>
-        </div>
+        </>
+      )}
+
+      {isModalOpen && (isEdit ? canUpdate : canCreate) && (
+        <MahasiswaModal
+          isOpen={isModalOpen}
+          isEdit={isEdit}
+          form={form}
+          onChange={handleChange}
+          onClose={() => setIsModalOpen(false)}
+          onSubmit={handleSubmit}
+        />
       )}
     </Card>
   );
